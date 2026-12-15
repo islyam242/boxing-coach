@@ -39,6 +39,12 @@ select{width:100%;padding:10px 8px;border:2px solid #b9c8e6;border-radius:8px;ba
 .btn{border:0;border-radius:8px;padding:14px 20px;font-weight:800;font-size:19px;cursor:pointer;background:var(--red);color:#fff;width:100%}
 .btn:hover{background:#bd2020}.btn.plain{background:#dbe4f5;color:var(--navy)}.btn.plain:hover{background:#c9d6ee}
 .btn+.btn{margin-top:10px}
+#live{display:flex;gap:clamp(14px,4vw,64px);justify-content:center;background:var(--navy);color:#fff;border-radius:8px;padding:12px 22px;text-align:center;font-size:clamp(18px,3vh,26px);line-height:1}
+#live div{white-space:nowrap}.kv{grid-template-columns:1fr auto!important}.kv b{max-width:185px}
+#live b{display:block;font-size:clamp(38px,8vh,84px);line-height:.95;font-variant-numeric:tabular-nums}
+.bar{grid-template-columns:96px 1fr 28px 74px!important}.bar em{font-style:normal;text-align:right;font-size:15px}
+.talk{margin:6px 0 0;padding:0 0 0 20px}.talk li{margin:0 0 9px}.talk .ok::marker{content:'✓  '}.talk .fix::marker{content:'!   ';color:var(--red);font-weight:800}
+.rounds{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.rounds td,.rounds th{padding:5px 0;text-align:right;border-bottom:1px solid #cfdaf0;font-weight:400}.rounds th{font-size:15px}.rounds td:first-child,.rounds th:first-child{text-align:left}
 .note{font-size:15px;color:#3c4f7d;margin:14px 0 0}
 .err{background:#fde3e0;border-radius:8px;padding:12px 14px;margin-bottom:14px}
 .spacer{flex:1;min-height:14px}
@@ -98,7 +104,7 @@ select{width:100%;padding:10px 8px;border:2px solid #b9c8e6;border-radius:8px;ba
    <label><input type="radio" name="stance" value="southpaw"><span>Левша</span></label></div></fieldset>
   <fieldset><legend>Тренировка</legend><div class="seg">
    <label><input type="radio" name="mode" value="combo" checked><span>По командам</span></label>
-   <label><input type="radio" name="mode" value="free"><span>Свободный бой</span></label></div></fieldset>
+   <label><input type="radio" name="mode" value="free"><span>Бой с тенью</span></label></div></fieldset>
   <div class="row">
    <label><span class="lab">Раунды</span><select id="rounds"><option>1<option selected>3<option>5<option>8</select></label>
    <label><span class="lab">Длина</span><select id="len"><option value="60" selected>1 мин<option value="120">2 мин<option value="180">3 мин</select></label>
@@ -111,6 +117,7 @@ select{width:100%;padding:10px 8px;border:2px solid #b9c8e6;border-radius:8px;ba
   <label class="check"><input type="checkbox" id="voice" checked>Голос тренера</label>
   <label class="check"><input type="checkbox" id="debug">Показывать углы и скорость рук</label>
   <button class="btn" id="start" style="margin-top:12px">Включить камеру и начать</button>
+  <button class="btn plain" id="tune">Настроить под мои удары</button>
   <button class="btn plain" id="demo">Посмотреть демо без камеры</button>
   <p class="note">Видео обрабатывается на твоём устройстве и никуда не отправляется. Освободи место вокруг себя на длину руки.</p>
  </div>
@@ -133,9 +140,15 @@ const P={nose:0,LS:11,RS:12,LE:13,RE:14,LW:15,RW:16,LH:23,RH:24};
 const SENS={high:{v:1.1,straight:128,soft:108,hook:.15},mid:{v:1.25,straight:138,soft:115,hook:.2},low:{v:2.1,straight:146,soft:130,hook:.26}};
 const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}),len=a=>Math.hypot(a.x,a.y,a.z);
 function angle(a,b,c){const u=sub(a,b),v=sub(c,b);return Math.acos(Math.max(-1,Math.min(1,(u.x*v.x+u.y*v.y+u.z*v.z)/(len(u)*len(v)||1))))*180/Math.PI}
+const SCALE=[25,.12,.12,.07,.08,.12]; // угол, вбок, вперёд, высота локтя, вынос локтя, ширина дуги
 class PunchEngine{
- constructor(o={}){this.stance=o.stance||'orthodox';this.k=SENS[o.sens||'mid'];this.reset()}
- reset(){const a=()=>({h:[],armed:false,fired:-1e9,last:null,angle:0,v:0,up:false});this.L=a();this.R=a();this.lowSince=null;this.seenAt=-1e9;this.warned=-1e9;this.guardUp=false;this.seen=false}
+ constructor(o={}){this.stance=o.stance||'orthodox';this.k=SENS[o.sens||'mid'];this.prof=o.prof||null;this.reset()}
+ front(){return this.prof?this.prof.front:this.stance==='orthodox'?'L':'R'}
+ // тип удара по образцам самого человека: какой образец этой руки ближе
+ classify(side,f,hook){const fr=side===this.front(),pair=fr?['J','H']:['C','R'],S=this.prof?.samples;
+  if(S&&S[pair[0]]?.length&&S[pair[1]]?.length){const d=k=>{const a=S[k];let q=0;for(let i=0;i<f.length;i++)q+=((f[i]-a.reduce((x,y)=>x+y[i],0)/a.length)/SCALE[i])**2;return q};return d(pair[1])<d(pair[0])?pair[1]:pair[0]}
+  return pair[hook?1:0]}
+ reset(){const a=()=>({h:[],armed:false,fired:-1e9,last:null,angle:0,v:0,pend:null});this.L=a();this.R=a();this.lowSince=null;this.seenAt=-1e9;this.warned=-1e9;this.guardUp=false;this.seen=false}
  // возвращает список событий: {kind:'punch',type,side,speed,t} или {kind:'guard',t}
  update(w,vis,t){
   const ev=[];
@@ -163,11 +176,14 @@ class PunchEngine{
   A.angle=ang;A.v=v;
   if(A.last&&t-A.last.t<160&&v>A.last.speed)A.last.speed=v;
   const high=p.y<s.y+.2;
+  if(A.last&&t-A.fired>150&&t-A.fired<800&&p.y>s.y+.2)A.last.low=true;       // после удара рука упала
+  if(A.pend){const q=A.pend;this.grow(q,A,s,e,p,side,ang,v);
+   if(v<q.peak*.6||t-A.fired>130||slow)return this.emit(A,side);return null}
   if(!A.armed){
    // рука «взводится» снова только когда вернулась согнутой к корпусу
    const back=A.last&&A.last.hook?(t-A.fired>260&&v<A.last.speed*.5||t-A.fired>450&&ang<105):(t-A.fired>170&&ang<105);
    if(back&&high)
-    {A.armed=true;A.h=[h[h.length-1]];A.h[0].v=0}
+    {if(A.last&&A.last.back==null)A.last.back=t-A.fired;A.armed=true;A.h=[h[h.length-1]];A.h[0].v=0}
    return null}
   const peak=Math.max(...h.map(q=>q.v));
   if(peak<k.v*(slow?.6:1)||!high)return null;
@@ -179,13 +195,22 @@ class PunchEngine{
   const sideways=elbowHigh&&lat>k.hook&&lat>fwd*1.15;
   if(ahead>.12&&!sideways&&(ang>k.straight||(ang>k.soft&&ang-minA>50&&fwd>.12)))hook=false;
   else if(sideways&&ang>50&&ang<=k.straight+6&&(v<peak*.8||lat>k.hook+.1))hook=true;
+  let reach=0;for(const q of h)reach=Math.max(reach,len(sub(p,q.p)));
+  // с профилем ловим и «странные» удары: рука резко ушла далеко и затормозила
+  if(hook===null&&(this.prof||this.loose)&&peak>k.v*1.15&&v<peak*.7&&reach>.22&&(ang-minA>25||lat>.14))hook=lat>fwd;
   if(hook===null)return null;
   // сразу после удара одной рукой вторая дёргается вместе с корпусом: это не удар
   if(t-O.fired<330&&(peak<2.4||!hook&&ang<k.straight+6))return null;
   A.armed=false;A.fired=t;
-  const front=(side==='L')===(this.stance==='orthodox');
-  A.last={kind:'punch',type:hook?(front?'H':'R'):(front?'J':'C'),side,hook,speed:peak,t};
-  return A.last}
+  A.pend={hook,peak,ang:0,lat:0,fwd:0,ey:9,out:-9,x0:9,x1:-9};
+  for(const q of h)this.grow(A.pend,A,s,e,p,side,q.ang,0,q.p);
+  this.grow(A.pend,A,s,e,p,side,ang,v);
+  A.last={kind:'punch',type:'J',side,hook,speed:peak,t,back:null,low:false};
+  return slow?this.emit(A,side):null}
+ grow(q,A,s,e,p,side,ang,v,old){const m=side==='L'?1:-1,x=((old||p).x-s.x)*m;q.x0=Math.min(q.x0,x);q.x1=Math.max(q.x1,x);
+  if(old){q.lat=Math.max(q.lat,(old.x-p.x)*m);q.fwd=Math.max(q.fwd,old.z-p.z);return}
+  q.ang=Math.max(q.ang,ang);q.ey=Math.min(q.ey,e.y-s.y);q.out=Math.max(q.out,(e.x-s.x)*m);q.peak=Math.max(q.peak,v)}
+ emit(A,side){const q=A.pend,f=[q.ang,q.lat,q.fwd,q.ey,q.out,q.x1-q.x0];A.pend=null;A.last.speed=Math.max(A.last.speed,q.peak);A.last.f=f;A.last.type=this.classify(side,f,q.hook);return A.last}
 }
 // Виртуальный боксёр: те же 33 точки, но посчитанные, а не снятые. Нужен для демо и проверки движка.
 class Dummy{
@@ -303,13 +328,32 @@ function settings(){return{stance:val('stance'),mode:val('mode'),sens:val('sens'
 function newSession(demo){
  const s=settings();if(demo){s.rounds=1;s.len=30;s.sens='mid'}
  return{...s,demo,engine:new PunchEngine(s),phase:'ready',t0:0,round:1,hold:0,punches:[],guardUp:0,guardAll:0,warn:0,tried:0,clean:0,active:0,combo:null,nextAt:0,last:0}}
-function enter(phase,t){S.phase=phase;$('go').hidden=phase!=='ready';S.t0=t;S.combo=null;$('combo').innerHTML='';$('guard').hidden=true;big('')}
+function enter(phase,t){S.phase=phase;$('go').hidden=phase!=='ready'&&phase!=='cal';$('go').textContent=phase==='cal'?'Пропустить настройку':'Начать сразу';
+ if(phase==='cal'){S.step=0;S.got={J:[],C:[],H:[],R:[]};S.engine.loose=true}S.t0=t;S.combo=null;$('combo').innerHTML='';$('guard').hidden=true;big('')}
 function big(txt,small){const b=$('big');if(b.textContent!==txt)b.textContent=txt;b.classList.toggle('small',!!small)}
 const clock=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
 
-async function begin(demo){
- $('err').hidden=true;audio();S=newSession(demo);dummy.stance=S.stance;dummy.q=[];dummy.low=0;
+const profKey=()=>'ugol.profile.'+val('stance');
+const STEPS=['J','C','H','R'],NEED=3;
+const handOf=(c,st)=>((c==='J'||c==='H')===(st==='southpaw'))?'правой':'левой';
+function askStep(){const c=STEPS[S.step],nm=c==='J'?'Джеб':c==='C'?'Кросс':'Хук',got=S.got[c].length;
+ big(nm+' '+handOf(c,S.stance)+'\n'+'●'.repeat(got)+'○'.repeat(NEED-got),1);$('round').textContent='Настройка '+(S.step+1)+' из 4'}
+function sayStep(){const c=STEPS[S.step];say((c==='J'?'Джеб ':c==='C'?'Кросс ':'Хук ')+handOf(c,S.stance)+', три раза')}
+function learn(e,t){flash[e.side]=t;if(t-(S.lastCal||0)<450)return;const c=STEPS[S.step],fr=c==='J'||c==='H';
+ if(c==='J'){if(S.got.J.length&&S.side!==e.side)S.got.J=[];S.side=e.side}   // первая рука, сделавшая три джеба подряд, и есть передняя
+ else if(fr!==(e.side===S.side)){$('guard').hidden=false;$('guard').firstChild.textContent='Другой рукой';S.warnUntil=t+900;return}
+ S.lastCal=t;thud();S.got[c].push(e.f);
+ if(S.got[c].length>=NEED){tone(660,.12,.15);tone(990,.2,.15,'sine',.09);S.step++;
+  if(S.step>=STEPS.length){const prof={front:S.side,samples:S.got};store.set('ugol.profile.'+S.stance,prof);S.engine.prof=prof;S.engine.loose=false;
+   if(S.only){quit();tuned();return}
+   say('Готово');enter('count',t);$('round').textContent='Раунд 1 из '+S.rounds;return}
+  sayStep()}askStep()}
+function tuned(){const p=store.get(profKey(),null);$('tune').textContent=p?'Настроить удары заново':'Настроить под мои удары'}
+
+async function begin(demo,only){
+ $('err').hidden=true;audio();S=newSession(demo);S.only=only;S.rg=[];S.rec=[];S.head=[];$('guard').firstChild.textContent='Руки выше!';
+ if(!demo){S.engine.prof=only?null:store.get(profKey(),null);S.tune=!S.engine.prof}dummy.stance=S.stance;dummy.q=[];dummy.low=0;
  document.body.classList.add('live');$('hud').hidden=false;$('results').hidden=true;$('home').hidden=false;fit();
  $('timer').textContent=clock(S.len*1000);$('round').textContent=demo?'Демо':`Раунд 1 из ${S.rounds}`;$('count').textContent='0';$('countLab').textContent='ударов';$("nums").textContent='';$('combo').innerHTML='';
  if(demo){enter('count',performance.now());return}
@@ -334,8 +378,8 @@ function nextCombo(t){const list=COMBOS[S.level];let c;do{c=list[Math.floor(Math
 function endCombo(t,ok){S.combo.done=true;S.nextAt=t+PACE[S.level].gap;if(ok){S.clean++;tone(660,.12,.15);tone(990,.2,.15,'sine',.09)}
  else{const e=$('combo').children[S.combo.i];if(e){e.classList.add('miss');tone(170,.25,.15,'sawtooth')}}}
 function onPunch(e,t){flash[e.side]=t;thud();if(S.phase!=='round')return;
- S.punches.push({ev:e,at:S.active+(t-S.t0)});$('count').textContent=S.punches.length;$('countLab').textContent=plural(S.punches.length,'удар','удара','ударов');
- if(S.mode==='free'){$('combo').innerHTML=`<span class="hit">${nameOf(e.type,S.stance)}</span>`;S.nextAt=t+700;return}
+ S.punches.push({ev:e,at:Math.max(S.active,S.active+(e.t-S.t0)),r:S.round});$('count').textContent=S.punches.length;$('countLab').textContent=plural(S.punches.length,'удар','удара','ударов');
+ if(S.mode==='free')return;
  const c=S.combo;if(!c||c.done)return;
  // на лёгком и среднем уровне важна рука и порядок, на жёстком ещё и вид удара
  const need=c.c[c.i],rear=x=>x==='C'||x==='R',chip=$('combo').children[c.i];
@@ -352,12 +396,15 @@ function tick(t,w,vis,fresh){
   const ok=w&&E.seen&&E.guardUp;S.hold=Math.max(0,S.hold+(ok?dt:-dt*.4));S.wait=(S.wait||0)+dt;
   if(!w&&!S.any&&S.wait>9000&&!S.cpu){S.cpu=true;toCPU()}if(w)S.any=true;
   big(!w||!E.seen?'Отойди назад:\nнужны голова, плечи и обе руки':E.guardUp||S.hold>300?'Держи':'Подними руки\nк подбородку',1);
-  if(S.hold>900)enter('count',t)}
+  if(S.hold>900){if(S.tune){S.tune=false;enter('cal',t);askStep();sayStep()}else enter('count',t)}}
+ else if(p==='cal'){for(const e of ev)if(e.kind==='punch'){learn(e,t);if(!S||S.phase!=='cal')return}
+  if(t>(S.warnUntil||0))$('guard').hidden=true;if(E.seen)askStep();else big('Тебя не видно в кадре',1)}
  else if(p==='count'){const n=3-Math.floor((t-S.t0)/800);if(n>0){if(S.n!==n){S.n=n;big(String(n));tone(440,.15,.2)}}
   else{enter('round',t);S.n=0;S.ten=false;S.nextAt=t+900;bell(1);say('Бокс!');E.warned=t}}
  else if(p==='round'){
   const left=S.len*1000-(t-S.t0);$('timer').textContent=clock(left);
-  if(w&&E.seen){S.guardAll+=dt;if(E.guardUp)S.guardUp+=dt}
+  if(w&&E.seen){S.guardAll+=dt;if(E.guardUp)S.guardUp+=dt;const q=S.rg[S.round]??={up:0,all:0};q.all+=dt;if(E.guardUp)q.up+=dt;
+   if(fresh){S.head.push([t,w[0].x]);if(!S.demo&&S.rec.length<9000)S.rec.push([Math.round(t),...[0,11,12,13,14,15,16].flatMap(i=>[w[i].x,w[i].y,w[i].z].map(a=>+a.toFixed(3)))])}}
   if(S.demo)dummy.low+=(((t-S.t0)>15500&&(t-S.t0)<17800?1:0)-dummy.low)*.15;
   for(const e of ev)if(e.kind==='punch')onPunch(e,t);else{S.warn++;S.warnUntil=t+1300;$('guard').hidden=false;say('Руки выше!')}
   if(t>(S.warnUntil||0))$('guard').hidden=true;
@@ -365,7 +412,9 @@ function tick(t,w,vis,fresh){
   if(S.mode==='combo'){const c=S.combo;if(c&&!c.done&&t>c.until)endCombo(t,false);
    const pause=S.demo&&(t-S.t0)>14300&&(t-S.t0)<18300;
    if((!c||c.done)&&t>S.nextAt&&left>2500&&!pause&&t>(S.warnUntil||0))nextCombo(t)}
-  else{if(t>S.nextAt)$('combo').innerHTML='';if(S.demo&&t>(S.auto||0)){const c=COMBOS[2][Math.floor(Math.random()*7)];[...c].forEach((x,i)=>dummy.throw(x,t+i*480));S.auto=t+2600}}
+  else{if(t-(S.liveAt||0)>250){S.liveAt=t;const L=S.punches,sec=(S.active+t-S.t0)/1000,near=L.filter(q=>S.active+t-S.t0-q.at<20000).length;
+   $('combo').innerHTML=`<div id="live"><div><b>${L.length?L[L.length-1].ev.speed.toFixed(1):'0.0'}</b>м/с</div><div><b>${Math.round(near/Math.min(20,Math.max(3,sec))*60)}</b>в минуту</div><div><b>${S.guardAll?Math.round(S.guardUp/S.guardAll*100):100}%</b>защита</div></div>`}
+   if(S.demo&&t>(S.auto||0)){const c=COMBOS[2][Math.floor(Math.random()*7)];[...c].forEach((x,i)=>dummy.throw(x,t+i*480));S.auto=t+2600}}
   if(left<10000&&!S.ten&&S.len>30){S.ten=true;if(S.mode==='free')say('Десять секунд')}
   if(left<=0){if(S.combo&&!S.combo.done)S.tried--;S.active+=S.len*1000;bell(3);if(S.round>=S.rounds){S.ended=true;return finish()};S.round++;enter('rest',t);say('Отдых')}}
  else if(p==='rest'){const left=30000-(t-S.t0);$('timer').textContent=clock(left);$('round').textContent='Отдых';big('Дыши.\nСледующий раунд '+S.round,1);
@@ -373,24 +422,51 @@ function tick(t,w,vis,fresh){
  if(p!=='round')for(const e of ev)if(e.kind==='punch')flash[e.side]=t;
  if(S?.debug)$("nums").textContent=`Левый локоть ${E.L.angle.toFixed(0)}°  ${E.L.v.toFixed(1)} м/с\nПравый локоть ${E.R.angle.toFixed(0)}°  ${E.R.v.toFixed(1)} м/с\nКадров в секунду ${fps.toFixed(0)} (${delegate})${lastErr?'\n'+lastErr:''}`;
 }
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+function analyze(s){const L=s.punches,n=L.length,T=s.active/1000,by=k=>L.filter(p=>p.ev.type===k),sp=a=>mean(a.map(p=>p.ev.speed));
+ const runs=[];for(const p of L){const l=runs[runs.length-1];if(l&&p.at-l[l.length-1].at<900)l.push(p);else runs.push([p])}
+ const series=runs.filter(x=>x.length>1),long=Math.max(0,...runs.map(x=>x.length)),cnt={};
+ for(const x of series){const c=x.slice(0,4).map(p=>p.ev.type).join('');cnt[c]=(cnt[c]||0)+1}
+ const fav=Object.entries(cnt).sort((a,b)=>b[1]-a[1]||b[0].length-a[0].length)[0];
+ let pause=0,prev=0;for(const p of [...L,{at:s.active}]){pause=Math.max(pause,(p.at-prev)/1000);prev=p.at}
+ const front=L.filter(p=>p.ev.type==='J'||p.ev.type==='H'),rear=L.filter(p=>p.ev.type==='C'||p.ev.type==='R');
+ const backs=L.map(p=>p.ev.back).filter(x=>x!=null&&x<2000),third=s.active/3,a=L.filter(p=>p.at<third),z=L.filter(p=>p.at>=third*2);
+ const fade=T>=50&&a.length>4&&z.length>2?{v:Math.round((sp(z)/sp(a)-1)*100),n:Math.round((z.length/a.length-1)*100)}:null;
+ let still=0,win=0;for(let i=0,j=0;i<s.head.length;i++){while(s.head[i][0]-s.head[j][0]>2500)j++;if(s.head[i][0]-s.head[j][0]>2000){let lo=9,hi=-9;for(let q=j;q<=i;q++){lo=Math.min(lo,s.head[q][1]);hi=Math.max(hi,s.head[q][1])}win++;if(hi-lo<.07)still++}}
+ return{n,T,by,sp,series,inSeries:n?series.reduce((x,y)=>x+y.length,0)/n:0,long,fav,pause,front,rear,back:mean(backs)/1000,fade,still:win>20?still/win:null,guard:s.guardAll?Math.round(s.guardUp/s.guardAll*100):0}}
+function advice(s,A){const ok=[],fix=[],nm=k=>nameOf(k,s.stance);if(A.n<8)return{ok,fix:['Ударов мало для разбора. Поработай хотя бы минуту, и здесь появятся выводы.']};
+ let worst=null;for(const k of['J','C','H','R']){const a=A.by(k);if(a.length<4)continue;const q=a.filter(p=>p.ev.low).length/a.length;if(q>.3&&(!worst||q>worst.q))worst={k,q}}
+ if(worst)fix.push(`После удара «${nm(worst.k)}» рука падает в ${Math.round(worst.q*100)}% случаев. Возвращай кулак сразу к подбородку.`);
+ if(A.guard<75)fix.push(`Руки у подбородка только ${A.guard}% времени. Между сериями держи кулаки выше.`);else if(A.guard>=88)ok.push(`Защита держится: руки наверху ${A.guard}% времени.`);
+ if(A.inSeries<.5)fix.push('Больше половины ударов одиночные. Добавляй к джебу кросс: бей хотя бы двойками.');else if(A.inSeries>.75)ok.push(`Работаешь сериями, самая длинная ${A.long} ${plural(A.long,'удар','удара','ударов')}.`);
+ const jab=A.by('J').length/A.n,fr=A.front.length/A.n;
+ if(fr>.75||fr<.25)fix.push(`${fr>.5?'Передняя':'Задняя'} рука бьёт ${Math.round(Math.max(fr,1-fr)*100)}% ударов. Подключай вторую.`);else if(jab<.22)fix.push('Мало джебов. Начинай с него: он держит дистанцию и открывает остальное.');else if(jab>=.35)ok.push('Хорошо работаешь джебом.');
+ if(s.mode==='free'&&A.n>20&&!A.by('H').length&&!A.by('R').length)fix.push('Ни одного хука. Заканчивай им серию: джеб, кросс, хук.');
+ if(A.fade){if(A.fade.v<-12||A.fade.n<-35)fix.push(`К концу просел: скорость ${A.fade.v}%, ударов ${A.fade.n}%. Начинай спокойнее и дыши на каждый удар.`);else if(A.fade.v>-5&&A.fade.n>-15)ok.push('Темп и скорость удержал до конца.')}
+ if(A.pause>8)fix.push(`Самая длинная пауза ${Math.round(A.pause)} с. Заполняй её джебами или движением.`);
+ if(A.still!=null&&A.still>.6)fix.push('Голова почти всё время на одном месте. Добавь уклоны после серий.');
+ if(s.mode==='combo'&&s.tried>3&&s.clean/s.tried<.5)fix.push('Больше половины комбинаций сорвалось. Попробуй уровень проще.');
+ return{ok:ok.slice(0,2),fix:fix.slice(0,3)}}
 function finish(){
  const s=S,n=s.punches.length;if(s.phase==='round'&&!s.ended)s.active+=performance.now()-s.t0;
- quit();if(!n&&!s.demo&&s.guardAll<3000)return;
+ const rate0=fps;quit();if(s.phase==='cal'||!n&&!s.demo&&s.guardAll<3000)return;const A=analyze(s),adv=advice(s,A);
  const sp=s.punches.map(p=>p.ev.speed),mx=n?Math.max(...sp):0,avg=n?sp.reduce((a,b)=>a+b,0)/n:0,guard=s.guardAll?Math.round(s.guardUp/s.guardAll*100):0,min=Math.max(s.active/60000,1/60);
  const hist=store.get('ugol.history',[]),best=hist.reduce((a,h)=>Math.max(a,h.rate),0),rate=Math.round(n/min);
  if(!s.demo){hist.push({d:Date.now(),n,rate,mx,guard});store.set('ugol.history',hist.slice(-200))}
  const cnt=k=>s.punches.filter(p=>p.ev.type===k).length,top=Math.max(1,...['J','C','H','R'].map(cnt));
  const step=s.active>120000?20:s.active>40000?10:5,bins=Array(Math.max(1,Math.ceil(s.active/1000/step-.01))).fill(0);s.punches.forEach(p=>{bins[Math.min(bins.length-1,Math.floor(p.at/1000/step))]++});
  const bt=Math.max(1,...bins),show=hist.slice(-10),ht=Math.max(1,...show.map(h=>h.rate));
- const tip=guard<70?'Руки часто падают. В следующий раз сбавь темп и возвращай кулак к подбородку после каждого удара.':s.mode==='combo'&&s.tried>3&&s.clean/s.tried<.5?'Больше половины комбинаций сорвалось. Попробуй уровень проще и бей без спешки.':cnt('J')<n*.25&&n>15?'Мало джебов. Начинай с него: он держит дистанцию и открывает остальные удары.':'Защита держится хорошо. Можно добавить раунд или поднять сложность.';
  const r=$('results');r.innerHTML=`<h2>${s.demo?'Итог демо':best&&rate>best&&n?'Новый рекорд темпа':'Бой окончен'}</h2>
  <div class="total">${n}</div><div><b>${plural(n,'удар','удара','ударов')}</b>, примерно ${rate} в минуту</div>
- <div style="margin-top:18px">${['J','C','H','R'].map(k=>`<div class="bar ${k==='C'||k==='R'?'rear':''}"><span>${nameOf(k,s.stance)}</span><i style="width:${cnt(k)/top*100}%"></i><b>${cnt(k)}</b></div>`).join('')}</div>
- <div class="kv"><span>Самый быстрый удар</span><b>≈ ${mx.toFixed(1)} м/с</b><span>Средняя скорость</span><b>≈ ${avg.toFixed(1)} м/с</b><span>Руки у подбородка</span><b>${guard}%</b>${s.mode==='combo'?`<span>Чистые комбинации</span><b>${s.clean} из ${s.tried}</b>`:''}</div>
+ <div style="margin-top:18px">${['J','C','H','R'].map(k=>`<div class="bar ${k==='C'||k==='R'?'rear':''}"><span>${nameOf(k,s.stance)}</span><i style="width:${cnt(k)/top*100}%"></i><b>${cnt(k)}</b><em>${cnt(k)?A.sp(A.by(k)).toFixed(1)+' м/с':''}</em></div>`).join('')}</div>
+ ${s.demo?'':`<div class="sub">Разбор</div><ul class="talk">${adv.ok.map(x=>`<li class="ok">${x}</li>`).join('')}${adv.fix.map(x=>`<li class="fix">${x}</li>`).join('')}</ul>`}
+ <div class="kv"><span>Самый быстрый удар</span><b>≈ ${mx.toFixed(1)} м/с</b><span>Средняя скорость</span><b>≈ ${avg.toFixed(1)} м/с</b><span>Передняя и задняя рука</span><b>${A.front.length} и ${A.rear.length}</b>${A.back?`<span>Возврат руки после удара</span><b>≈ ${A.back.toFixed(1)} с</b>`:''}<span>Серий ударов</span><b>${A.series.length}</b><span>Самая длинная серия</span><b>${A.long}</b>${A.fav?`<span>Любимая связка</span><b>${[...A.fav[0]].map(k=>nameOf(k,s.stance)).join(', ')} ×${A.fav[1]}</b>`:''}<span>Самая длинная пауза</span><b>${A.pause.toFixed(0)} с</b><span>Руки у подбородка</span><b>${guard}%</b>${s.mode==='combo'?`<span>Чистые комбинации</span><b>${s.clean} из ${s.tried}</b>`:''}</div>
+ ${s.rounds>1&&s.rg.filter(Boolean).length>1?`<table class="rounds"><tr><th>Раунд</th><th>Удары</th><th>Скорость</th><th>Защита</th></tr>${s.rg.map((q,i)=>{const a=s.punches.filter(p=>p.r===i);return`<tr><td>${i}</td><td>${a.length}</td><td>${A.sp(a).toFixed(1)}</td><td>${Math.round(q.up/q.all*100)}%</td></tr>`}).join('')}</table>`:''}
  <div class="sub">Удары по ходу боя, за ${step} секунд</div><div class="chart" style="margin-top:26px">${bins.map(b=>`<div style="height:${b/bt*100}%;background:var(--mat)">${bins.length<13?`<em>${b}</em>`:''}</div>`).join('')}</div>
  ${!s.demo&&show.length>1?`<div class="sub">Темп по тренировкам, ударов в минуту</div><div class="chart" style="margin-top:26px">${show.map(h=>`<div style="height:${h.rate/ht*100}%"><em>${h.rate}</em></div>`).join('')}</div>`:''}
- <p class="lead" style="margin:16px 0">${s.demo?'Это бил виртуальный боксёр. Теперь твоя очередь.':tip}</p><div class="spacer"></div>
- <button class="btn" id="again">${s.demo?'Включить камеру и начать':'Ещё раз'}</button><button class="btn plain" id="back">К настройкам</button>`;
+ <p class="lead" style="margin:16px 0">${s.demo?'Это бил виртуальный боксёр. Теперь твоя очередь.':rate0<15?`Камера успевала только ${Math.round(rate0)} кадров в секунду, поэтому скорость занижена. Добавь света и закрой лишние вкладки.`:'Скорость примерная: сравнивай её со своими прошлыми боями.'}</p><div class="spacer"></div>
+ <button class="btn" id="again">${s.demo?'Включить камеру и начать':'Ещё раз'}</button><button class="btn plain" id="back">К настройкам</button>${s.demo?'':'<button class="btn plain" id="save">Скачать запись движений</button><p class="note">В записи только координаты рук и головы, без видео. По ней можно точнее настроить распознавание.</p>'}`;
+ if(!s.demo)$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({v:3,stance:s.stance,mode:s.mode,sens:s.sens,prof:s.engine.prof,fps:rate0,ua:navigator.userAgent,punches:s.punches.map(p=>({t:Math.round(p.ev.t),type:p.ev.type,side:p.ev.side,v:p.ev.speed,f:p.ev.f})),rec:s.rec})],{type:'application/json'}));a.download='boxing-moves.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
  r.hidden=false;$('home').hidden=true;$('panel').scrollTop=0;scrollTo(0,0);
  $('again').onclick=()=>begin(false);$('back').onclick=()=>{r.hidden=true;$('home').hidden=false;scrollTo(0,0)}}
 
@@ -424,14 +500,15 @@ function step(t){
 const saved=store.get('ugol.settings',null);
 if(saved){for(const n of['stance','mode','sens']){const e=document.querySelector(`input[name=${n}][value="${saved[n]}"]`);if(e)e.checked=true}for(const n of['rounds','len','level'])if([...$(n).options].some(o=>o.value==saved[n]))$(n).value=saved[n];$('voice').checked=saved.voice;$('debug').checked=saved.debug}
 $('home').addEventListener('change',()=>store.set('ugol.settings',settings()));
-$('go').onclick=()=>S&&enter('count',performance.now());
+$('go').onclick=()=>{if(!S)return;if(S.only){quit();return}S.engine.loose=false;enter('count',performance.now());$('round').textContent='Раунд 1 из '+S.rounds};
+$('tune').onclick=()=>begin(false,true);$('home').addEventListener('change',tuned);
 const cut=store.get('ugol.live',null); // прошлый бой оборвался вместе со страницей
 if(cut){store.set('ugol.live',null);$('err').textContent=`Прошлая тренировка прервалась: браузер перезагрузил страницу. Этап ${cut.phase}, ударов ${cut.n}, кадров в секунду ${cut.fps}, ${cut.delegate}${cut.err?', '+cut.err:''}. Пришли эту строку, если повторится.`;$('err').hidden=false}
 $('start').onclick=()=>begin(false);$('demo').onclick=()=>begin(true);
 $('stop').onclick=()=>{if(S&&(S.phase==='round'||S.phase==='rest'||S.punches.length))finish();else quit()};
 // Если страница открыта внутри Telegram, разворачиваем её на весь экран
 if(/tgWebApp/.test(location.hash)){const s=document.createElement('script');s.src='https://telegram.org/js/telegram-web-app.js';s.onload=()=>{const T=window.Telegram?.WebApp;T?.ready();T?.expand();T?.disableVerticalSwipes?.()};document.head.append(s)}
-requestAnimationFrame(frame);
+tuned();requestAnimationFrame(frame);
 </script>
 </body>
 </html>
